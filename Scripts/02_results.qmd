@@ -28,6 +28,18 @@ library(xtable)
 #| include: false
 load("../Output/01_preprocessed/data_preprocessed.RData")
 load("../Output/02_results/stage_summary.RData")
+
+load("../Output/01_preprocessed/data_preprocessed2.RData")
+load("../Output/02_results/stage_summary2.RData")
+
+load("../Output/01_preprocessed/data_preprocessed3.RData")
+load("../Output/02_results/stage_summary3.RData")
+
+load("../Output/01_preprocessed/data_preprocessed4.RData")
+load("../Output/02_results/stage_summary4.RData")
+
+load("../Output/01_preprocessed/data_preprocessed5.RData")
+load("../Output/02_results/stage_summary5.RData")
 ```
 
 ## Selected Items
@@ -46,15 +58,15 @@ selected_item_labels <- c("32f65m", "32cduw", "32ddak", "32jwg8", "32eq6b", "32g
 # Adjusted item labels and order
 item_lookup <- tibble::tribble(
   ~Item,          ~item_label,
-  "Item\\_1a",   "32f65m",
-  "Item\\_1b",   "32cduw",
-  "Item\\_1c",   "32ddak",
-  "Item\\_2a",   "32jwg8",
-  "Item\\_2b",   "32eq6b",
-  "Item\\_2c",   "32ggsx",
-  "Item\\_3a",   "32eyee",
-  "Item\\_3b",   "328hr6",
-  "Item\\_3c",   "32la75"
+  "Item_bio_short",   "32f65m",
+  "Item_bio_medium",   "32cduw",
+  "Item_bio_long",   "32ddak",
+  "Item_econ_short",   "32jwg8",
+  "Item_econ_medium",   "32eq6b",
+  "Item_econ_long",   "32ggsx",
+  "Item_nac_short",   "32eyee",
+  "Item_nac_medium",   "328hr6",
+  "Item_nac_long",   "32la75"
 )
 
 # Assign each cluster to a size bin based on the number of responses
@@ -112,7 +124,7 @@ bin_table_all_items <- stage_summary %>%
   arrange(Item, stage) %>%
   rename(
     Stage = stage,
-    `$>$30` = `>30`
+    `>30` = `>30`
   )
 
 # Display the final wide-format table in R
@@ -148,11 +160,10 @@ xt <- xtable(
 # Export the formatted LaTeX table
 print(
   xt,
-  file = "bin_table_all_items.tex",
+  file = "../Output/02_results/bin_table_all_items.tex",
   include.rownames = FALSE,
   tabular.environment = "longtable",
   floating = FALSE,
-  sanitize.text.function = identity,
   add.to.row = list(
     pos = as.list(add_lines - 1),
     command = rep("\\hline \n", length(add_lines))
@@ -211,12 +222,12 @@ plot_bins_line <- stage_summary %>%
     legend.position = "right"
   )
 
-plot_bins_line
-ggsave("../Output/02_results/stacked-lines.png",
-       plot = plot_bins_line,
-       width = 8,
-       height = 6,
-       dpi = 300)
+# plot_bins_line
+# ggsave("../Output/02_results/stacked-lines.png",
+#        plot = plot_bins_line,
+#        width = 8,
+#        height = 6,
+#        dpi = 300)
 ```
 
 ### Figure 4: Distribution of Average Scores for Inconsistent Clusters
@@ -239,16 +250,19 @@ plot_score_distribution <- stage_summary %>%
 
 plot_score_distribution
 
-ggsave("../Output/02_results/score-distribution.png",
-       plot = plot_score_distribution,
-       width = 8,
-       height = 6,
-       dpi = 300)
+# ggsave("../Output/02_results/score-distribution.png",
+#        plot = plot_score_distribution,
+#        width = 8,
+#        height = 6,
+#        dpi = 300)
 ```
 
 ### Tables 3-6: Transition Matrices
 
 ```{r}
+exam_selected <- exam_processed %>%
+  filter(item_label %in% selected_item_labels)
+
 # -----------------------------
 # 1. Define preprocessing stages
 # -----------------------------
@@ -466,4 +480,169 @@ print(
   caption.placement = "top",
   file = "../Output/02_results/tab_lemma_stopword.tex"
 )
+```
+
+```{r}
+# -----------------------------
+# 0. Define selected items
+# -----------------------------
+
+exam_selected <- exam_processed %>%
+  filter(item_label %in% selected_item_labels)
+
+
+# -----------------------------
+# 1. Define preprocessing stages
+# -----------------------------
+
+stage_cols <- c(
+  "0. Cleaned",
+  "1. Lowercasing",
+  "2. No Punctuation",
+  "3. Lemmatization",
+  "4. Stopword Removal"
+)
+
+cluster_cols <- paste0(
+  "cluster_",
+  gsub("[^A-Za-z0-9]+", "_", stage_cols)
+)
+
+score_col <- "score"
+
+bin_levels <- c("1", "2-3", "4-5", "6-15", "16-30", ">30")
+
+make_bin <- function(n) {
+  case_when(
+    n == 1 ~ "1",
+    n >= 2  & n <= 3  ~ "2-3",
+    n >= 4  & n <= 5  ~ "4-5",
+    n >= 6  & n <= 15 ~ "6-15",
+    n >= 16 & n <= 30 ~ "16-30",
+    n > 30 ~ ">30",
+    TRUE ~ NA_character_
+  )
+}
+
+
+# -----------------------------
+# 2. Create cluster IDs per stage
+# -----------------------------
+
+exam_processed_clustered <- exam_selected
+
+for (s in stage_cols) {
+  new_col <- paste0("cluster_", gsub("[^A-Za-z0-9]+", "_", s))
+
+  exam_processed_clustered <- exam_processed_clustered %>%
+    group_by(item_label, .data[[s]]) %>%
+    mutate("{new_col}" := cur_group_id()) %>%
+    ungroup()
+}
+
+
+# -----------------------------
+# 3. Create inconsistency indicator per cluster
+# -----------------------------
+
+for (cl in cluster_cols) {
+  new_col <- paste0("inconsistent_", cl)
+
+  exam_processed_clustered <- exam_processed_clustered %>%
+    group_by(item_label, .data[[cl]]) %>%
+    mutate("{new_col}" := n_distinct(.data[[score_col]], na.rm = TRUE) > 1) %>%
+    ungroup()
+}
+
+
+# -----------------------------
+# 4. Transition matrix function
+# -----------------------------
+
+make_transition_matrix <- function(data,
+                                   from_cluster,
+                                   to_cluster,
+                                   inconsistency_col) {
+
+  data %>%
+    group_by(item_label, .data[[from_cluster]]) %>%
+    mutate(from_size = n()) %>%
+    ungroup() %>%
+    group_by(item_label, .data[[to_cluster]]) %>%
+    mutate(to_size = n()) %>%
+    ungroup() %>%
+    mutate(
+      from_bin = factor(make_bin(from_size), levels = bin_levels),
+      to_bin   = factor(make_bin(to_size), levels = bin_levels)
+    ) %>%
+    distinct(
+      item_label,
+      from_cluster_id = .data[[from_cluster]],
+      to_cluster_id   = .data[[to_cluster]],
+      from_bin,
+      to_bin,
+      inconsistent_after = .data[[inconsistency_col]]
+    ) %>%
+    group_by(from_bin, to_bin) %>%
+    summarise(
+      n_groups = n(),
+      n_inconsistent = sum(inconsistent_after == TRUE, na.rm = TRUE),
+      cell = paste0(n_groups, " (", n_inconsistent, ")"),
+      .groups = "drop"
+    ) %>%
+    select(from_bin, to_bin, cell) %>%
+    complete(
+      from_bin = factor(bin_levels, levels = bin_levels),
+      to_bin   = factor(bin_levels, levels = bin_levels),
+      fill = list(cell = "0 (0)")
+    ) %>%
+    pivot_wider(
+      names_from = to_bin,
+      values_from = cell
+    ) %>%
+    arrange(factor(from_bin, levels = bin_levels)) %>%
+    select(from_bin, `1`, `2-3`, `4-5`, `6-15`, `16-30`, `>30`)
+}
+
+
+# -----------------------------
+# 5. Transition matrices for selected items only
+# -----------------------------
+
+# Cleaned -> Lowercasing
+tab_clean_lower <- make_transition_matrix(
+  exam_processed_clustered,
+  from_cluster = "cluster_0_Cleaned",
+  to_cluster = "cluster_1_Lowercasing",
+  inconsistency_col = "inconsistent_cluster_1_Lowercasing"
+)
+
+# Lowercasing -> No Punctuation
+tab_lower_nopunct <- make_transition_matrix(
+  exam_processed_clustered,
+  from_cluster = "cluster_1_Lowercasing",
+  to_cluster = "cluster_2_No_Punctuation",
+  inconsistency_col = "inconsistent_cluster_2_No_Punctuation"
+)
+
+# No Punctuation -> Lemmatization
+tab_nopunct_lemma <- make_transition_matrix(
+  exam_processed_clustered,
+  from_cluster = "cluster_2_No_Punctuation",
+  to_cluster = "cluster_3_Lemmatization",
+  inconsistency_col = "inconsistent_cluster_3_Lemmatization"
+)
+
+# Lemmatization -> Stopword Removal
+tab_lemma_stopword <- make_transition_matrix(
+  exam_processed_clustered,
+  from_cluster = "cluster_3_Lemmatization",
+  to_cluster = "cluster_4_Stopword_Removal",
+  inconsistency_col = "inconsistent_cluster_4_Stopword_Removal"
+)
+
+tab_clean_lower
+tab_lower_nopunct
+tab_nopunct_lemma
+tab_lemma_stopword
 ```

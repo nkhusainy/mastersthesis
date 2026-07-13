@@ -1,0 +1,738 @@
+---
+title: "03_testing"
+format: revealjs
+editor: visual
+---
+
+```{r}
+#| include: false
+# Load packages
+library(dplyr)
+library(stringr)
+library(textclean)
+library(stringdist)
+library(stopwords)
+library(spacyr)
+library(tidyr)
+library(purrr)
+library(ggplot2)
+library(ggalluvial)
+library(xtable)
+library(lme4)
+library(lmerTest)
+library(emmeans)
+library(rstatix)
+```
+
+## Load Preprocessed Data
+
+```{r}
+#| include: false
+load("../Output/01_preprocessed/data_preprocessed.RData")
+load("../Output/02_results/stage_summary.RData")
+
+load("../Output/01_preprocessed/data_preprocessed2.RData")
+load("../Output/02_results/stage_summary2.RData")
+
+load("../Output/01_preprocessed/data_preprocessed3.RData")
+load("../Output/02_results/stage_summary3.RData")
+
+load("../Output/01_preprocessed/data_preprocessed4.RData")
+load("../Output/02_results/stage_summary4.RData")
+
+load("../Output/01_preprocessed/data_preprocessed5.RData")
+load("../Output/02_results/stage_summary5.RData")
+```
+
+## H1: Response Consolidation
+
+```{r}
+# Store the five preprocessing orderings in one list
+stage_summaries <- list(
+  default   = stage_summary,
+  ordering2 = stage_summary2,
+  ordering3 = stage_summary3,
+  ordering4 = stage_summary4,
+  ordering5 = stage_summary5
+)
+
+# Calculate cluster reduction for one ordering
+get_reduction <- function(dat, ordering_name) {
+  
+  # Get baseline and final stage names
+  stage_levels <- unique(dat$stage)
+  
+  baseline_stage <- stage_levels[str_detect(stage_levels, "^0\\.")]
+  final_stage <- stage_levels[
+    which.max(as.numeric(str_extract(stage_levels, "^\\d+")))
+  ]
+  
+  # Compare the number of clusters at baseline and the final stage
+  dat %>%
+    group_by(item_label, stage) %>%
+    summarise(
+      n_clusters = n(),
+      .groups = "drop"
+    ) %>%
+    filter(stage %in% c(baseline_stage, final_stage)) %>%
+    mutate(stage_type = case_when(
+      stage == baseline_stage ~ "baseline",
+      stage == final_stage ~ "final"
+    )) %>%
+    select(item_label, stage_type, n_clusters) %>%
+    pivot_wider(
+      names_from = stage_type,
+      values_from = n_clusters
+    ) %>%
+    mutate(
+      ordering = ordering_name,
+      reduction = baseline - final,
+      reduction_ratio = reduction / baseline
+    ) %>%
+    select(item_label, ordering, baseline, final, reduction, reduction_ratio)
+}
+
+# Calculate cluster reduction for all orderings
+ordering_reduction <- bind_rows(
+  lapply(names(stage_summaries), function(x) {
+    get_reduction(stage_summaries[[x]], x)
+  })
+)
+
+# View descriptive cluster reduction results
+ordering_reduction %>%
+  group_by(ordering) %>%
+  summarise(
+    n_items = n(),
+    mean_reduction = mean(reduction_ratio, na.rm = TRUE),
+    median_reduction = median(reduction_ratio, na.rm = TRUE),
+    min_reduction = min(reduction_ratio, na.rm = TRUE),
+    max_reduction = max(reduction_ratio, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+```{r}
+# Run the H1 Friedman test
+friedman.test(
+  reduction_ratio ~ ordering | item_label,
+  data = ordering_reduction
+)
+
+# View the H1 pairwise comparisons, post-hoc pairwise Wilcoxon
+ordering_reduction %>%
+  pairwise_wilcox_test(
+    reduction_ratio ~ ordering,
+    paired = TRUE,
+    p.adjust.method = "holm"
+  )
+
+# Save the H1 pairwise comparisons
+h1_1 <- ordering_reduction %>%
+  pairwise_wilcox_test(
+    reduction_ratio ~ ordering,
+    paired = TRUE,
+    p.adjust.method = "holm"
+  )
+
+# View the H1 pairwise results
+h1_1
+```
+
+## H2: Response Fidelity
+
+```{r}
+# Calculate inconsistency change for one ordering
+get_inconsistency <- function(dat, ordering_name) {
+  # Find the baseline and final preprocessing stages
+  stage_levels <- unique(dat$stage)
+
+  baseline_stage <- stage_levels[str_detect(stage_levels, "^0\\.")]
+  final_stage <- stage_levels[
+    which.max(as.numeric(str_extract(stage_levels, "^\\d+")))
+  ]
+
+  # Compare inconsistency at baseline and the final stage
+  dat %>%
+    group_by(item_label, stage) %>%
+    summarise(
+      total_clusters = n(),
+      inconsistent_clusters = sum(inconsistent, na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+    mutate(
+      prop_inconsistent =
+        inconsistent_clusters / total_clusters
+    ) %>%
+    filter(stage %in% c(baseline_stage, final_stage)) %>%
+    mutate(
+      stage_type = case_when(
+        stage == baseline_stage ~ "baseline",
+        stage == final_stage ~ "final"
+      )
+    ) %>%
+    select(
+      item_label,
+      stage_type,
+      prop_inconsistent
+    ) %>%
+    pivot_wider(
+      names_from = stage_type,
+      values_from = prop_inconsistent
+    ) %>%
+    mutate(
+      ordering = ordering_name,
+      inconsistency_change =
+        final - baseline
+    ) %>%
+    select(
+      item_label,
+      ordering,
+      baseline,
+      final,
+      inconsistency_change
+    )
+}
+
+# Calculate inconsistency change for all orderings
+inconsistency_results <- bind_rows(
+  lapply(names(stage_summaries), function(x) {
+    get_inconsistency(stage_summaries[[x]], x)
+  })
+)
+```
+
+```{r}
+# Run the H2 Friedman test
+friedman.test(
+  inconsistency_change ~ ordering | item_label,
+  data = inconsistency_results
+)
+
+# View the H2 pairwise comparisons
+inconsistency_results %>%
+  pairwise_wilcox_test(
+    inconsistency_change ~ ordering,
+    paired = TRUE,
+    p.adjust.method = "holm"
+  )
+
+# Save the H2 pairwise comparisons
+h2_1 <- inconsistency_results %>%
+  pairwise_wilcox_test(
+    inconsistency_change ~ ordering,
+    paired = TRUE,
+    p.adjust.method = "holm"
+  )
+
+# View the H2 pairwise results
+h2_1
+
+# View descriptive inconsistency-change results
+inconsistency_results %>%
+  group_by(ordering) %>%
+  summarise(
+    mean_change =
+      mean(inconsistency_change, na.rm = TRUE),
+
+    median_change =
+      median(inconsistency_change, na.rm = TRUE),
+
+    sd_change =
+      sd(inconsistency_change, na.rm = TRUE),
+
+    .groups = "drop"
+  ) %>%
+  arrange(mean_change)
+```
+
+```{r}
+# Calculate the H1 Friedman effect size
+friedman_effsize(
+  ordering_reduction,
+  reduction_ratio ~ ordering | item_label
+)
+
+# Calculate the H2 Friedman effect size
+friedman_effsize(
+  inconsistency_results,
+  inconsistency_change ~ ordering | item_label
+)
+```
+
+### H1/H2 summary table
+
+```{r}
+# H1 summary: cluster reduction ratio
+h1_summary <- ordering_reduction %>%
+  group_by(ordering) %>%
+  summarise(
+    n_items = n(),
+    mean_reduction_ratio = mean(reduction_ratio, na.rm = TRUE),
+    median_reduction_ratio = median(reduction_ratio, na.rm = TRUE),
+    sd_reduction_ratio = sd(reduction_ratio, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    ordering = recode(
+      ordering,
+      default = "Default",
+      ordering2 = "Ordering 2",
+      ordering3 = "Ordering 3",
+      ordering4 = "Ordering 4",
+      ordering5 = "Ordering 5"
+    ),
+    mean_reduction_ratio = round(mean_reduction_ratio, 3),
+    median_reduction_ratio = round(median_reduction_ratio, 3),
+    sd_reduction_ratio = round(sd_reduction_ratio, 3)
+  ) %>%
+  arrange(desc(mean_reduction_ratio))
+
+# Rename the H1 table columns
+colnames(h1_summary) <- c(
+  "Ordering",
+  "N",
+  "Mean",
+  "Median",
+  "SD"
+)
+
+# View the H1 summary table
+h1_summary
+
+# Export
+print(
+  xtable(
+    h1_summary,
+    caption = "Summary of cluster reduction ratios across preprocessing orderings.",
+    label = "tab:h1_summary",
+    align = c("l", "l", "r", "r", "r", "r"),
+    digits = c(0, 0, 0, 3, 3, 3)
+  ),
+  file = "../Output/02_results/h1_summary.tex",
+  include.rownames = FALSE,
+  sanitize.text.function = identity,
+  table.placement = "H"
+)
+
+
+# H2 summary: inconsistency change
+h2_summary <- inconsistency_results %>%
+  group_by(ordering) %>%
+  summarise(
+    n_items = n(),
+    mean_inconsistency_change = mean(inconsistency_change, na.rm = TRUE),
+    median_inconsistency_change = median(inconsistency_change, na.rm = TRUE),
+    sd_inconsistency_change = sd(inconsistency_change, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    ordering = recode(
+      ordering,
+      default = "Default",
+      ordering2 = "Ordering 2",
+      ordering3 = "Ordering 3",
+      ordering4 = "Ordering 4",
+      ordering5 = "Ordering 5"
+    ),
+    mean_inconsistency_change = round(mean_inconsistency_change, 4),
+    median_inconsistency_change = round(median_inconsistency_change, 4),
+    sd_inconsistency_change = round(sd_inconsistency_change, 4)
+  ) %>%
+  arrange(mean_inconsistency_change)
+
+# Rename the H2 table columns
+colnames(h2_summary) <- c(
+  "Ordering",
+  "N",
+  "Mean",
+  "Median",
+  "SD"
+)
+
+# View the H2 summary table
+h2_summary
+
+# Export
+print(
+  xtable(
+    h2_summary,
+    caption = "Summary of inconsistency changes across preprocessing orderings.",
+    label = "tab:h2_summary",
+    align = c("l", "l", "r", "r", "r", "r"),
+    digits = c(0, 0, 0, 3, 3, 3)
+  ),
+  file = "../Output/02_results/h2_summary.tex",
+  include.rownames = FALSE,
+  sanitize.text.function = identity,
+  table.placement = "H"
+)
+```
+
+### Friedman + Kendall’s W summary table
+
+```{r}
+# Friedman tests
+h1_friedman <- friedman.test(
+  reduction_ratio ~ ordering | item_label,
+  data = ordering_reduction
+)
+
+h2_friedman <- friedman.test(
+  inconsistency_change ~ ordering | item_label,
+  data = inconsistency_results
+)
+
+# Effect sizes
+h1_eff <- friedman_effsize(
+  ordering_reduction,
+  reduction_ratio ~ ordering | item_label
+)
+
+h2_eff <- friedman_effsize(
+  inconsistency_results,
+  inconsistency_change ~ ordering | item_label
+)
+
+# Combine the Friedman results into one table to a presentable table
+friedman_summary <- tibble(
+  Hypothesis = c("H1: Cluster reduction", "H2: Inconsistency change"),
+  Statistic = c(
+    round(as.numeric(h1_friedman$statistic), 2),
+    round(as.numeric(h2_friedman$statistic), 2)
+  ),
+  df = c(
+    as.numeric(h1_friedman$parameter),
+    as.numeric(h2_friedman$parameter)
+  ),
+  p_value = c("$<$ .001", "$<$ .001"),
+  Kendalls_W = c(
+    round(h1_eff$effsize, 3),
+    round(h2_eff$effsize, 3)
+  )
+)
+
+# Rename the columns
+colnames(friedman_summary) <- c(
+  "Hypothesis",
+  "Statistic",
+  "df",
+  "p-value",
+  "Kendall's W"
+)
+
+# View the Friedman summary table
+friedman_summary
+
+# Export
+print(
+  xtable(
+    friedman_summary,
+    caption = "Friedman test results and Kendall's W effect sizes for H1 and H2.",
+    label = "tab:friedman_summary",
+    align = c("l", "l", "r", "r", "l", "r"),
+    digits = c(0, 0, 2, 2, 3, 3)
+  ),
+  file = "../Output/02_results/friedman_summary.tex",
+  include.rownames = FALSE,
+  sanitize.text.function = identity,
+  table.placement = "H"
+)
+```
+
+### Pairwise Wilcoxon
+
+```{r}
+# Prepare the H1 pairwise-comparison table
+h1_pairwise_table <- h1_1 %>%
+  select(group1, group2, statistic, p.adj, p.adj.signif) %>%
+  mutate(
+    group1 = recode(group1,
+                    default = "Default",
+                    ordering2 = "Ordering 2",
+                    ordering3 = "Ordering 3",
+                    ordering4 = "Ordering 4",
+                    ordering5 = "Ordering 5"),
+    group2 = recode(group2,
+                    default = "Default",
+                    ordering2 = "Ordering 2",
+                    ordering3 = "Ordering 3",
+                    ordering4 = "Ordering 4",
+                    ordering5 = "Ordering 5"),
+    statistic = round(statistic, 2),
+    p.adj = ifelse(p.adj < .001, "$<$ .001", round(p.adj, 3))
+  )
+
+# Export
+print(
+  xtable(
+    h1_pairwise_table,
+    caption = "Pairwise Wilcoxon signed-rank comparisons for cluster reduction ratios.",
+    label = "tab:h1_pairwise",
+    align = c("l", "l", "l", "r", "l", "l")
+  ),
+  file = "../Output/02_results/h1_pairwise.tex",
+  include.rownames = FALSE,
+  caption.placement = "top",
+  sanitize.text.function = identity
+)
+```
+
+```{r}
+# Prepare the H2 pairwise-comparison table
+h2_pairwise_table <- h2_1 %>%
+  select(group1, group2, statistic, p.adj, p.adj.signif) %>%
+  mutate(
+    group1 = recode(group1,
+                    default = "Default",
+                    ordering2 = "Ordering 2",
+                    ordering3 = "Ordering 3",
+                    ordering4 = "Ordering 4",
+                    ordering5 = "Ordering 5"),
+    group2 = recode(group2,
+                    default = "Default",
+                    ordering2 = "Ordering 2",
+                    ordering3 = "Ordering 3",
+                    ordering4 = "Ordering 4",
+                    ordering5 = "Ordering 5"),
+    statistic = round(statistic, 2),
+    p.adj = ifelse(p.adj < .001, "$<$ .001", round(p.adj, 3))
+  )
+
+# Export
+print(
+  xtable(
+    h2_pairwise_table,
+    caption = "Pairwise Wilcoxon signed-rank comparisons for inconsistency change.",
+    label = "tab:h2_pairwise",
+    align = c("l", "l", "l", "r", "l", "l")
+  ),
+  file = "../Output/02_results/h2_pairwise.tex",
+  include.rownames = FALSE,
+  caption.placement = "top",
+  sanitize.text.function = identity
+)
+```
+
+## H3: Contextual Characteristics
+
+```{r}
+# Get subject and length information for each item
+item_info <- stage_summary %>%
+  distinct(
+    item_label,
+    vaknaam,
+    item_length_group
+  )
+
+# Add item information to the reduction results
+reduction_model_data <- ordering_reduction %>%
+  left_join(
+    item_info,
+    by = "item_label"
+  )
+```
+
+```{r}
+# Fit the main-effects model
+model_h3_main <- lmer(
+  reduction_ratio ~
+    ordering +
+    vaknaam +
+    item_length_group +
+    (1 | item_label),
+  data = reduction_model_data
+)
+
+# View the model results
+summary(model_h3_main)
+anova(model_h3_main)
+
+# Fit the interaction model
+model_h3_int <- lmer(
+  reduction_ratio ~
+    ordering *
+    item_length_group +
+    vaknaam +
+    (1 | item_label),
+  data = reduction_model_data
+)
+
+# View the interaction model results
+anova(model_h3_int)
+summary(model_h3_int)
+```
+
+### Diagnostics
+
+```{r}
+# Basic diagnostics for final interaction model
+par(mfrow = c(1, 2))
+
+# Residuals vs fitted: checks heteroscedasticity / non-linearity
+plot(
+  fitted(model_h3_int),
+  resid(model_h3_int),
+  xlab = "Fitted values",
+  ylab = "Residuals",
+  main = "Residuals vs fitted"
+)
+abline(h = 0, lty = 2)
+
+# Q-Q plot: checks residual normality
+qqnorm(
+  resid(model_h3_int),
+  main = "Q-Q plot of residuals"
+)
+qqline(resid(model_h3_int))
+
+# Reset the plot layout
+par(mfrow = c(1, 1))
+
+# Export the plot
+png("../Output/02_results/h3_model_diagnostics.png",
+    width = 1800, height = 900, res = 200)
+
+# Place both diagnostic plots next to each other
+par(mfrow = c(1, 2))
+
+# Save the residuals-versus-fitted plot
+plot(
+  fitted(model_h3_int),
+  resid(model_h3_int),
+  xlab = "Fitted values",
+  ylab = "Residuals",
+  main = "Residuals vs fitted"
+)
+abline(h = 0, lty = 2)
+
+# Save the Q-Q plot
+qqnorm(
+  resid(model_h3_int),
+  main = "Q-Q plot of residuals"
+)
+qqline(resid(model_h3_int))
+
+# Reset the plot layout
+par(mfrow = c(1, 1))
+
+# Close and save the PNG output
+dev.off()
+```
+
+### Mixed model ANOVA table
+
+```{r}
+# Clean predictor labels for LaTeX/readability
+clean_predictor_labels <- function(x) {
+  dplyr::recode(
+    x,
+    ordering = "Ordering",
+    vaknaam = "Subject",
+    item_length_group = "Item length group",
+    `ordering:item_length_group` = "Ordering × item length group",
+    .default = x
+  )
+}
+
+# Main-effects model
+h3_anova_main <- anova(model_h3_main) %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Predictor") %>%
+  mutate(
+    Predictor = clean_predictor_labels(Predictor),
+    `Sum Sq` = round(`Sum Sq`, 3),
+    `Mean Sq` = round(`Mean Sq`, 3),
+    `F value` = round(`F value`, 2),
+    `Pr(>F)` = ifelse(`Pr(>F)` < .001, "$<$ .001", round(`Pr(>F)`, 3))
+  )
+
+# Export
+print(
+  xtable(
+    h3_anova_main,
+    caption = "Mixed-effects model results for the main effects of preprocessing ordering, subject, and item-length group.",
+    label = "tab:h3_main_effects"
+  ),
+  file = "../Output/02_results/h3_main_effects.tex",
+  include.rownames = FALSE,
+  sanitize.text.function = identity
+)
+
+# Interaction model
+h3_anova_interaction <- anova(model_h3_int) %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Predictor") %>%
+  mutate(
+    Predictor = clean_predictor_labels(Predictor),
+    `Sum Sq` = round(`Sum Sq`, 3),
+    `Mean Sq` = round(`Mean Sq`, 3),
+    `F value` = round(`F value`, 2),
+    `Pr(>F)` = ifelse(`Pr(>F)` < .001, "$<$ .001", round(`Pr(>F)`, 3))
+  )
+
+# Export
+print(
+  xtable(
+    h3_anova_interaction,
+    caption = "Mixed-effects model results including the interaction between preprocessing ordering and item-length group.",
+    label = "tab:h3_interaction"
+  ),
+  file = "../Output/02_results/h3_interaction.tex",
+  include.rownames = FALSE,
+  sanitize.text.function = identity
+)
+```
+
+### Estimated marginal means table
+
+```{r}
+# Calculate and format estimated marginal means
+h3_emmeans <- emmeans(
+  model_h3_int,
+  ~ ordering | item_length_group
+) %>%
+  as.data.frame() %>%
+  mutate(
+    ordering = recode(ordering,
+                      default = "Default",
+                      ordering2 = "Ordering 2",
+                      ordering3 = "Ordering 3",
+                      ordering4 = "Ordering 4",
+                      ordering5 = "Ordering 5"),
+    emmean = round(emmean, 3),
+    SE = round(SE, 3),
+    lower.CL = round(lower.CL, 3),
+    upper.CL = round(upper.CL, 3)
+  ) %>%
+  select(
+    item_length_group,
+    ordering,
+    emmean,
+    SE,
+    lower.CL,
+    upper.CL
+  )
+
+# Rename columns for the LaTeX table
+colnames(h3_emmeans) <- c(
+  "Item length group",
+  "Ordering",
+  "Estimate",
+  "SE",
+  "Lower CI",
+  "Upper CI"
+)
+
+# Export
+print(
+  xtable(
+    h3_emmeans,
+    caption = "Estimated marginal means of cluster reduction ratio by preprocessing ordering and item-length group.",
+    label = "tab:h3_emmeans"
+  ),
+  file = "../Output/02_results/h3_emmeans.tex",
+  include.rownames = FALSE,
+  sanitize.text.function = identity
+)
+```
