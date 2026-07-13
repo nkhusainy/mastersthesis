@@ -13,6 +13,7 @@ The repository comes in the structure of:
 ├── Data
 │   ├── 01_raw
 │      └── data_mock.Rdata
+│   ├── 02_preprocessed
 │   └── README.md
 ├── Output
 │   ├── 01_preprocessed
@@ -20,7 +21,8 @@ The repository comes in the structure of:
 ├── README.md
 ├── Scripts
 │   ├── 01_preprocessing
-│   └── 02_results
+│   ├── 02_results
+│   └── 03_testing
 ├── renv
 │   ├── activate.R
 │   └── library
@@ -42,7 +44,9 @@ The preprocessed data and results can be reproduced by running the steps below:
 
 3.  Run the preprocessing script `Scripts/01_preprocessing.qmd` first to obtain the preprocessed data. Make sure you have the specified data at hand to have the same responses and results. This will render `data_preprocessed.Rdata` in both `Data` and `Output` folder.
 
-4.  Then run the second script `Scripts/02_results.qmd` to obtain the results of tables and plots.
+4.  Then run the second script `Scripts/02_results.qmd` to obtain the results of descriptive tables and plots.
+
+5.  Finally, run the script `Scripts/03_testing.qmd` to obtain the inferential analyses results.
 
 ## Ethics and Privacy
 
